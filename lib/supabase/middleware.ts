@@ -34,17 +34,39 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  const { pathname } = request.nextUrl
+  const isPublicPage =
+    pathname === '/' ||
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/signup')
+
   // Protect routes that require authentication
-  if (
-    !user &&
-    !request.nextUrl.pathname.startsWith('/login') &&
-    !request.nextUrl.pathname.startsWith('/signup') &&
-    request.nextUrl.pathname !== '/'
-  ) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
+  if (!user && !isPublicPage) {
+    return redirectWithCookies(request, supabaseResponse, '/login')
+  }
+
+  // Already signed in: skip the landing/login/signup pages. The installed
+  // home-screen app launches at "/" (manifest start_url), so without this it
+  // always showed the "Sign In" landing page even with a valid session.
+  if (user && isPublicPage) {
+    return redirectWithCookies(request, supabaseResponse, '/dashboard')
   }
 
   return supabaseResponse
+}
+
+// Redirect while keeping any auth cookies Supabase just refreshed, so the
+// refreshed session isn't lost on the redirect response.
+function redirectWithCookies(
+  request: NextRequest,
+  supabaseResponse: NextResponse,
+  pathname: string
+) {
+  const url = request.nextUrl.clone()
+  url.pathname = pathname
+  const redirect = NextResponse.redirect(url)
+  supabaseResponse.cookies.getAll().forEach((cookie) =>
+    redirect.cookies.set(cookie)
+  )
+  return redirect
 }
